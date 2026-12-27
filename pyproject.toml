@@ -1,6 +1,6 @@
 [project]
 name = "fibrilsite"
-version = "1.0"
+version = "1.1"
 description = "A package for aiding fibril site definition"
 readme = "README.md"
 requires-python = ">=3.6"
