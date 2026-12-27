@@ -235,16 +235,21 @@ def surface_atomic_coords_mapper(out_path, df_surf, df_atomic, pdb_file, thresho
     atm_coords = np.array([item for item in df_atomic['coords']])
     
     #generate the distance matrix
-    dists = cdist(atm_coords,surf_points)
+    dists = cdist(atm_coords, surf_points)
     
-    #get the points that are closest to each other 
-    closest_points = np.argmin(dists, axis=1)
-    
-    # filter by threshold
-    mask = dists[np.arange(len(dists)), closest_points] < threshold
+    # find closest surface point for each atom and keep pairs within threshold
+    kept_atom_idx = []
+    kept_surf_idx = []
 
-    df_atomic_kept = df_atomic.loc[mask].reset_index(drop=True)
-    df_closest_pc = df_surf.iloc[closest_points[mask]].reset_index(drop=True)
+    for atom_i in range(len(df_atomic)):
+        surf_j = np.argmin(dists[atom_i])
+        min_dist = dists[atom_i, surf_j]
+        if min_dist < threshold:
+            kept_atom_idx.append(atom_i)
+            kept_surf_idx.append(surf_j)
+
+    df_atomic_kept = df_atomic.iloc[kept_atom_idx].reset_index(drop=True)
+    df_closest_pc = df_surf.iloc[kept_surf_idx].reset_index(drop=True)
     
     # The merge
     df_merged = pd.concat([df_atomic_kept, df_closest_pc], axis=1)
