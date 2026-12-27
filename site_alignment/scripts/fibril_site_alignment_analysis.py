@@ -23,7 +23,6 @@ def create_parser():
     parse.add_argument("--output_folder",    type=str,   nargs=1, help="Path to root folder for exporting.")
     return parse
 
-os.path.abspath('./2025-04-08_registration_outputs/2025-04-08_all_sites_alignment_results.csv')
 
 def parse_args(parser):
     """
@@ -117,7 +116,7 @@ def main():
     fibrils_paths = [p.strip() for p in glob.iglob(os.path.join(fibrils_pdb_src, "*.pdb"))]
 
     # parse the paths for the defined fibril sites ply files 
-    ply_files = [p.strip() for p in glob.iglob(os.path.join(site_src, "*", "*.ply")) if "convex" in p]
+    ply_files = [p.strip() for p in glob.iglob(os.path.join(site_src, "*", "*.ply")) if "convex" in os.path.basename(p)]
 
     # ---------------------------------------------------------------------- #
     
@@ -127,13 +126,14 @@ def main():
     # container
     src_pockets_paths = []
 
-    for folder00 in glob.iglob(os.path.join(site_src, '*')):
-        try:
-            [p.strip() for p in glob.iglob(os.path.join(folder00, '*.xyz')) if 'refined' in p][0]
-        except IndexError:
-            src_pockets_paths.append([p.strip() for p in glob.iglob(os.path.join(folder00, '*.xyz')) if 'isolated' in p][0])
-        else:
-            src_pockets_paths.append([p.strip() for p in glob.iglob(os.path.join(folder00, '*.xyz')) if 'refined' in p][0])
+    for folder00 in sorted([os.path.abspath(p) for p in glob.iglob(os.path.join(site_src, '*')) if os.path.isdir(p)]):
+        xyzs = [p.strip() for p in glob.iglob(os.path.join(folder00, '*.xyz'))]
+        refined_xyzs  = [p for p in xyzs if 'refined' in os.path.basename(p)]
+        
+        if not refined_xyzs:
+            isolated_xyzs = [p for p in xyzs if 'isolated' in os.path.basename(p)]
+        
+        src_pockets_paths.append(refined_xyzs[0] if refined_xyzs else isolated_xyzs[0])
 
     assert len(src_pockets_paths) == len(ply_files), "Defined sites xyz and ply files count mismatch"
 
@@ -143,7 +143,7 @@ def main():
     done = []
     fibril_pocket_map = {}
 
-    for path01 in glob.iglob(os.path.join(site_src, '*')):
+    for path01 in sorted([os.path.abspath(p) for p in glob.iglob(os.path.join(site_src, '*')) if os.path.isdir(p)]):
         p_name = os.path.basename(path01).split("_")
         if p_name[1] not in done :
             done.append(p_name[1])
@@ -230,7 +230,7 @@ def main():
     asyn_brain_pockets = [p for p in pockets if p.split("_")[0] in ["MSA", "LF"]]
 
     # get the information for the brain derived pockets
-    df_input_b2b = df_input_all.copy()[(df_input_all.source_pocket.isin(asyn_brain_pockets)) & (df_input_all.target_pocket.isin(asyn_brain_pockets))].sort_values(by='combined_fitness_score', ascending=False).reset_index(drop=1)
+    df_input_b2b = df_input_all.copy()[(df_input_all.source_pocket.isin(asyn_brain_pockets)) & (df_input_all.target_pocket.isin(asyn_brain_pockets))].sort_values(by='combined_fitness_score', ascending=False).reset_index(drop=True)
 
     # export all aSyn brain pockets matches
     df_input_b2b.to_csv(os.path.join(asyn2asyn_out, 'all_asyn_brain_to_asyn_brain_matches.csv'))
@@ -257,18 +257,15 @@ def main():
     # get the information for the desired pockets
     df_input_b2others = df_input_all.copy()[
         (df_input_all.source_pocket.isin(asyn_brain_and_other_amyloids_pockets)) & 
-        (df_input_all.target_pocket.isin(asyn_brain_and_other_amyloids_pockets))
-        ].sort_values(by='combined_fitness_score', ascending=False).reset_index(drop=1)
+        (df_input_all.target_pocket.isin(asyn_brain_and_other_amyloids_pockets)) &
+        ((df_input_all.source_pocket_fibril == 'aSyn') != (df_input_all.target_pocket_fibril == 'aSyn'))
+        ].sort_values(by='combined_fitness_score', ascending=False).reset_index(drop=True)
 
     # export all aSyn brain pockets matches
     df_input_b2others.to_csv(os.path.join(asyn2others_out, 'all_asyn_brain_to_other_amyloids_matches.csv'))
     
     # get the matches that pass the simirity threshold
     df_b2o_sel = df_input_b2others.copy()[(df_input_b2others.combined_fitness_score >= ssmax_thresh) & (df_input_b2others.icp_mean_input_diff <= fdiff_thresh)].sort_values(by="combined_fitness_score", ascending=False).reset_index(drop=True)
-
-    # make sure that the matches are not among ex vivo aSyn fibrils 
-    df_b2o_sel["fibril_src_target_match"] = df_b2o_sel["source_pocket_fibril"] == df_b2o_sel["target_pocket_fibril"]
-    df_b2o_sel = df_b2o_sel[df_b2o_sel.fibril_src_target_match == False]
     print(f"Identified {df_b2o_sel.shape[0]} site matched between sites from ex vivo fibrils of aSyn and other amyloids proteins")
 
     # export
@@ -285,7 +282,7 @@ def main():
     df_input_b2invitro = df_input_all.copy()[
         (df_input_all.source_pocket.isin(asyn_brain_and_other_invitro_pockets)) & 
         (df_input_all.target_pocket.isin(asyn_brain_and_other_invitro_pockets))
-        ].sort_values(by='combined_fitness_score', ascending=False).reset_index(drop=1)
+        ].sort_values(by='combined_fitness_score', ascending=False).reset_index(drop=True)
 
     # export all aSyn brain pockets matches
     df_input_b2invitro.to_csv(os.path.join(asyn2invitro_out, 'all_asyn_brain_to_invitro_matches.csv'))
@@ -316,13 +313,10 @@ def main():
     # get the information for the desired pockets
     df_input_invitro2others = df_input_all.copy()[
         (df_input_all.source_pocket.isin(asyn_invitro_and_other_exvivo_pockets)) & 
-        (df_input_all.target_pocket.isin(asyn_invitro_and_other_exvivo_pockets))
-        ].sort_values(by='combined_fitness_score', ascending=False).reset_index(drop=1)
+        (df_input_all.target_pocket.isin(asyn_invitro_and_other_exvivo_pockets)) &
+        ((df_input_all.source_pocket_fibril == 'aSyn') != (df_input_all.target_pocket_fibril == 'aSyn'))
+        ].sort_values(by='combined_fitness_score', ascending=False).reset_index(drop=True)
     
-    # make sure that the matches are not among ex vivo aSyn fibrils 
-    df_input_invitro2others["fibril_src_target_match"] = df_input_invitro2others["source_pocket_fibril"] == df_input_invitro2others["target_pocket_fibril"]
-    df_input_invitro2others = df_input_invitro2others[df_input_invitro2others.fibril_src_target_match == False].reset_index(drop=True)
-
     # export
     df_input_invitro2others.to_csv(os.path.join(asyninvitro2others_out, 'all_asyn_invitro_to_other_amyloids_matches.csv'))
 
