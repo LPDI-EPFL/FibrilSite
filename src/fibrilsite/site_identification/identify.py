@@ -43,7 +43,6 @@ def pdb_parser_and_per_atom_sasa_calculator(out_path, pdb_file, probe_r=1.4,):
     # parse pdb file
     parser = PDBParser(QUIET=1)
     struct = parser.get_structure(os.path.basename(pdb_file).split('_')[0], pdb_file)[0]
-    chains = [chain.id for chain in struct]
     
     # calculate per atom sasa
     r = probe_r
@@ -51,17 +50,15 @@ def pdb_parser_and_per_atom_sasa_calculator(out_path, pdb_file, probe_r=1.4,):
     sr.compute(struct, level='A')
     
     # Parse info
-    for chain in chains:
-        residues = [res.id[1] for res in struct[chain].get_residues()]
-        for resid in residues:
-            atoms = [atom.get_full_id() for atom in struct[chain][resid].get_atoms()]
-            for atm in atoms:
-                coords_sasa['chain'].append(atm[2])
-                coords_sasa['resid'].append(atm[3][1])
-                coords_sasa['resname'].append(struct[chain][resid].get_resname())
-                coords_sasa['atom_type'].append(atm[4][0])
-                coords_sasa['coords'].append((struct[chain][resid][atm[4][0]].get_coord()))
-                coords_sasa['sasa'].append(round(struct[chain][resid][atm[4][0]].sasa,2))
+    for chain in struct:
+        for res in chain.get_residues():
+            for atm in res.get_atoms():
+                coords_sasa['chain'].append(chain.id)
+                coords_sasa['resid'].append(res.id[1])
+                coords_sasa['resname'].append(res.get_resname())
+                coords_sasa['atom_type'].append(atm.get_name())
+                coords_sasa['coords'].append(atm.get_coord())
+                coords_sasa['sasa'].append(round(atm.sasa,2))
     
     # create the coords and sasa data frame (for application)
     df_coords_sasa = pd.DataFrame(coords_sasa)
@@ -191,18 +188,24 @@ def pocket_getter(df, pocket_name, pdb_file, out_path, sym=True, chains_sym=None
     
     if sym == True and (chains_sym != None and chains_sym_resids != None):
         df_sel_res = df[(df.resid.isin(chains_sym_resids)) & (df.chain.isin(chains_sym))]
+        df_sel_res.reset_index(drop=True, inplace=True)
         df_sel_res.to_csv(f'{out_path}/{datetime.date.today()}_{os.path.basename(pdb_file).split("_")[0]}_{pocket_name}_coords.csv')
     
         return df_sel_res
     
     elif sym == False and (chains_asym_1 != None and chains_asym_1_resids != None) and (chains_asym_2 != None and chains_asym_2_resids != None):
         for chain in chains_asym_1:
-            dic[chain] = chains_asym_1_resids
+            dic[chain] = list(chains_asym_1_resids)
         for chain in chains_asym_2:
-            dic[chain] = chains_asym_2_resids
+            if chain not in dic.keys():
+                dic[chain] = list(chains_asym_2_resids)
+            else:
+                dic[chain].extend(list(chains_asym_2_resids))
+        
         for c in dic.keys():
             for r in dic[c]:
                 res_chain_pairs.append((c,r))
+        
         for i, chain, resid in zip(df.index, df.chain, df.resid):
             if (chain, resid) in res_chain_pairs:
                 vessel.append(df.iloc[i])
@@ -227,9 +230,6 @@ def surface_atomic_coords_mapper(out_path, df_surf, df_atomic, pdb_file, thresho
     pdb_file    : pdb file for the fibril
     """
     
-    # collection container
-    vessel = []
-    
     #getting the coords
     surf_points = np.array([item for item in df_surf['surf_coords']])
     atm_coords = np.array([item for item in df_atomic['coords']])
@@ -241,19 +241,13 @@ def surface_atomic_coords_mapper(out_path, df_surf, df_atomic, pdb_file, thresho
     closest_points = np.argmin(dists, axis=1)
     
     # filter by threshold
-    closest_coords = closest_points[dists[np.arange(len(dists)), closest_points] < threshold]
-    
-    # get the atom indicies closest to the surface points as they are arranged according to the surface points indicies
-    atom_idx = closest_coords.tolist()
-    
-    for points, close_idx in zip(range(len(df_atomic.index)), atom_idx):
-        vessel.append(df_surf.iloc[close_idx])
+    mask = dists[np.arange(len(dists)), closest_points] < threshold
 
-    df_closest_pc = pd.DataFrame(vessel)
-    df_closest_pc.reset_index(drop=True, inplace=True)
-
+    df_atomic_kept = df_atomic.loc[mask].reset_index(drop=True)
+    df_closest_pc = df_surf.iloc[closest_points[mask]].reset_index(drop=True)
+    
     # The merge
-    df_merged = pd.merge(df_atomic, df_closest_pc, how='inner', left_index=True, right_index=True)
+    df_merged = pd.concat([df_atomic_kept, df_closest_pc], axis=1)
     df_merged.to_csv(f'{out_path}/{datetime.date.today()}_{os.path.basename(pdb_file).split("_")[0]}_mapped_coords_surf_and_atomic.csv')
     
     return df_merged
@@ -269,9 +263,6 @@ def surface_atomic_coord_finder(df_surf, atomic_coord, pdb_file,):
     atomic      : Atomic coord to find the closest surface point for
     pdb_file    : pdb file for the fibril
     """
-    
-    # collection container
-    vessel = []
     
     #getting the coords
     surf_points = np.array([item for item in df_surf['surf_coords']])
@@ -344,10 +335,9 @@ def the_groove_expander(df_pocket_surf, df_atom_sasa, df_side_surf, pdb_file, ou
     
     # Containers
     to_keep = []
-    vessel = []
     
     # Expanding coords isolation
-    for surf_coord, surf_norm, current_chain in zip (df_pocket_surf.surf_coords, df_pocket_surf.surf_normals, df_pocket_surf.chain):
+    for surf_coord, surf_norm in zip (df_pocket_surf.surf_coords, df_pocket_surf.surf_normals):
         
         df_temp = surface_coord_close_neighbours(
             df_surf=df_side_surf,
@@ -356,21 +346,23 @@ def the_groove_expander(df_pocket_surf, df_atom_sasa, df_side_surf, pdb_file, ou
             current_points=isolated_surf_coords,
             threshold=threshold,)
 
-        vessel.append(df_temp)
-        df_to_add = pd.concat(vessel)
+        if df_temp.empty:
+            continue
+
+        df_to_add = df_temp.copy()
         df_to_add['point_direction'] = df_to_add['surf_normals'].apply(lambda x: np.dot(x, surf_norm))
         df_to_keep = df_to_add[df_to_add.point_direction > 0.000]
-        to_keep.append(df_to_keep)
-    
-    df_pocket_extension = pd.concat(to_keep)
-    df_pocket_extension.reset_index(drop=False, inplace=True)
-    df_pocket_extension.drop_duplicates(subset='index', inplace=True)
-    df_pocket_extension.drop(columns='index',  inplace=True)
-    df_pocket_extension.reset_index(drop=True, inplace=True)
-    
-    # Add to points to the pocket
-    df_full_pocket = df_pocket_surf.append(df_pocket_extension)
-    df_full_pocket.reset_index(drop=True, inplace=True)
+        if not df_to_keep.empty:
+            to_keep.append(df_to_keep)
+
+    if to_keep:
+        df_pocket_extension = pd.concat(to_keep, ignore_index=True)
+        df_pocket_extension.drop_duplicates(subset='MaSIF_index', keep='first', inplace=True)
+
+        # Add to points to the pocket
+        df_full_pocket = pd.concat([df_pocket_surf,df_pocket_extension], ignore_index=True)
+    else:
+        raise ValueError (f"No expansion points found for {pocket_name} at threshold={threshold}")
     
     # export
     df_full_pocket.to_csv(f'{out_path}/{datetime.date.today()}_{os.path.basename(pdb_file).split("_")[0]}_{pocket_name}_pocket_after_expansion.csv')
@@ -445,7 +437,7 @@ def get_areas(df):
             pocket_hphob_sasa += df_temp.sasa.sum()
             
     pocket_hphob_sasa = round(pocket_hphob_sasa, 2)
-    percent_hphob = round((pocket_hphob_sasa/total_sasa)*100, 2)
+    percent_hphob = round((pocket_hphob_sasa / total_sasa) * 100, 2) if total_sasa > 0 else 0.0
     
     return total_sasa, pocket_hphob_sasa, percent_hphob
 
@@ -502,13 +494,10 @@ def filter_by_range(df_atom_sasa, df_pocket_isolate, resid, chain, atom, output,
     
     atom_coord  = np.array(df_atom_sasa[(df_atom_sasa.resid == resid) & (df_atom_sasa.chain == chain) & (df_atom_sasa.atom_type == atom)]['coords'].tolist())[0]
     surf_coord  = np.array(surface_atomic_coord_finder(df_surf=df_pocket_isolate, atomic_coord=atom_coord, pdb_file=pdb_file)['surf_coords'].tolist())[0]
-    surf_norm   = np.array(surface_atomic_coord_finder(df_surf=df_pocket_isolate, atomic_coord=atom_coord, pdb_file=pdb_file)['surf_normals'].tolist())[0]
         
     df_to_remove = df_pocket_isolate.copy()
     
-    df_to_remove['dist_from_mid']            = df_to_remove['surf_coords'].apply(lambda x: np.linalg.norm(x-surf_coord))
-    df_to_remove['point_norm_dot_mid_norm']  = df_to_remove['surf_coords'].apply(lambda x: np.dot(x,surf_norm))
-    
+    df_to_remove['dist_from_mid'] = df_to_remove['surf_coords'].apply(lambda x: np.linalg.norm(x-surf_coord))    
     df_to_remove = df_to_remove[(df_to_remove.dist_from_mid < dist_thresh)]
     
     print(df_to_remove.shape)
