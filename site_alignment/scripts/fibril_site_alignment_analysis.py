@@ -280,8 +280,9 @@ def main():
 
     # get the information for the desired pockets
     df_input_b2invitro = df_input_all.copy()[
-        (df_input_all.source_pocket.isin(asyn_brain_and_other_invitro_pockets)) & 
-        (df_input_all.target_pocket.isin(asyn_brain_and_other_invitro_pockets))
+        (df_input_all.source_pocket.isin(asyn_brain_and_other_invitro_pockets)) &
+        (df_input_all.target_pocket.isin(asyn_brain_and_other_invitro_pockets)) &
+        (df_input_all.source_pocket.isin(asyn_brain_pockets) != df_input_all.target_pocket.isin(asyn_brain_pockets))
         ].sort_values(by='combined_fitness_score', ascending=False).reset_index(drop=True)
 
     # export all aSyn brain pockets matches
@@ -289,13 +290,6 @@ def main():
 
     # get the matches that pass the simirity threshold
     df_b2invitro_sel = df_input_b2invitro.copy()[(df_input_b2invitro.combined_fitness_score >= ssmax_thresh) & (df_input_b2invitro.icp_mean_input_diff <= fdiff_thresh)].sort_values(by="combined_fitness_score", ascending=False).reset_index(drop=True)
-
-    # ensure that the matches are with the ex vivo aSyn structures
-    df_b2invitro_sel = df_b2invitro_sel[(df_b2invitro_sel.source_pocket.isin(asyn_brain_pockets)) | (df_b2invitro_sel.target_pocket.isin(asyn_brain_pockets))].reset_index(drop=True)
-
-    # make sure that the matches are not among ex vivo aSyn fibrils 
-    df_b2invitro_sel_rej = df_b2invitro_sel[(df_b2invitro_sel.source_pocket.isin(asyn_brain_pockets)) & (df_b2invitro_sel.target_pocket.isin(asyn_brain_pockets))].reset_index(drop=True)
-    df_b2invitro_sel = df_b2invitro_sel[~df_b2invitro_sel.pocket_matches.isin(df_b2invitro_sel_rej.pocket_matches.to_list())].reset_index(drop=True)
     print(f"Identified {df_b2invitro_sel.shape[0]} site matched between sites from ex vivo and in vitro fibrils of aSyn")
 
     # export
