@@ -16,18 +16,21 @@ def get_input_desc_diff(df_all_info:pd.DataFrame, df:pd.DataFrame, idx:int, inpu
     """ This function calculates the Input features difference """ 
     
     # define the open3d results file path 
-    path_ = [p for p in input_feats_npy if df.at[idx, 'source_pocket'] in p
-            if df.at[idx, 'target_pocket'] in p]
-    assert len(path_) == 1, 'Path finding ERROR'
+    src, tgt = df.at[idx, 'source_pocket'], df.at[idx, 'target_pocket']
+    expected = {f"{src}_{tgt}_input-feats.npy", f"{tgt}_{src}_input-feats.npy"}
+    path_ = [p for p in input_feats_npy if os.path.basename(p) in expected]
+    assert len(path_) == 1, f'Path finding ERROR for {src} vs {tgt}: found {path_}'
     path_ = path_[0]
     
     # load the results file
     reg_results = np.load(path_, allow_pickle=True).item()['icp_test']
+    corres_set = reg_results['corres_set'][0]
+    assert corres_set.size > 0, f"No correspondences found for {src} vs {tgt}"
     
     # get the correspondences indicies
-    source_corres_set = reg_results['corres_set'][0][:,0]
-    target_corres_set = reg_results['corres_set'][0][:,1]
-    assert len(source_corres_set) == len(target_corres_set)    
+    source_corres_set = corres_set[:,0]
+    target_corres_set = corres_set[:,1]
+    assert len(source_corres_set) == len(target_corres_set) 
     
     # get the corres set properties
     ## for source pocket
@@ -158,16 +161,10 @@ def align_site_pcd(df:pd.DataFrame, ply_files:list, input_feats_npy:list, output
         target_ply = [p for p  in ply_files if target_pocket.split("_")[-1] in os.path.basename(p).split("_convex")[0].split("_")][0]
         
         # get the pockets registeration output py file path
-        reg_npy = [
-            p for p in input_feats_npy 
-            if src_pocket in p
-            if target_pocket in p
-        ]
-        
-        #print(reg_npy)
-        assert len(reg_npy) == 1, f"Many registeration output have been found for {src_pocket} and {target_pocket}"
+        expected = {f"{src_pocket}_{target_pocket}_input-feats.npy", f"{target_pocket}_{src_pocket}_input-feats.npy"}
+        reg_npy = [p for p in input_feats_npy if os.path.basename(p) in expected]
+        assert len(reg_npy) == 1, f"Expected 1 registration file for {src_pocket} and {target_pocket}, found {reg_npy}"
         reg_npy = reg_npy[0] # extract the path in case all good
-        
         
         # load the icp registeration results
         reg_results = np.load(reg_npy, allow_pickle=True).item()['icp_test']
@@ -201,7 +198,7 @@ def align_site_fibrils(align_out:str, src_pockets_paths:list, ply_files:list, fi
     reg_results_paths  : list of paths to the alignmnets output
     """
 
-    for file in tqdm(sorted([os.path.abspath(p).strip() for p in glob.iglob(os.path.join(align_out, "*"))]), desc="aligning fibrils"):
+    for file in tqdm(sorted([os.path.abspath(p).strip() for p in glob.iglob(os.path.join(align_out, "*")) if os.path.isdir(p)]), desc="aligning fibrils"):
         
         # make output dirs
         temp_out01 = os.path.join(file, "aligned_fibrils")
