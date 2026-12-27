@@ -19,7 +19,8 @@ dependencies = [
   "notebook", 
   "jupyterlab",
   "ipykernel",
-  "prody"
+  "prody",
+  "tqdm"
   ]
 
 [build-system]

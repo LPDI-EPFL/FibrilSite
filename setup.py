@@ -23,7 +23,8 @@ setup(
         "notebook", 
         "jupyterlab",
         "ipykernel",
-        "prody"
+        "prody",
+        "tqdm"
     ],
     include_package_data=True,
     classifiers=[
