@@ -109,9 +109,8 @@ def ply_parser_hull(ply_file:str, out_path=None ) -> pd.DataFrame:
     return df_surf
 
 def best_registration(source_pcd:o3d.geometry.PointCloud, target_pcd:o3d.geometry.PointCloud, source_feats:o3d.pipelines.registration.Feature, target_feats:o3d.pipelines.registration.Feature, n:int = 3, verbose:bool = False):
-    """Takes the source and target point cloud, and performs n instances of global registration. In cases where the n 
-    attempts fail to find any correspondence, the process is repeated. Outputs the registration result that yields the biggest
-    number of correspondences
+    """Takes the source and target point cloud, performs n instances of global registration (RANSAC followed by ICP), 
+    and returns the registration result that yields the largest number of ICP correspondences. 
     
         Args:
         source_pcd (o3d.geometry.PointCloud): Source point cloud
@@ -231,6 +230,9 @@ def global_reg_pipeline(source_pocket:str, target_pocket:str, path_dic:dict, df_
     size_source = len(source_points)
     size_target = len(target_points)
 
+    assert len(feats_source) == size_source, f"Feature/vertex mismatch for {source_pocket}: {len(feats_source)} vs {size_source}"
+    assert len(feats_target) == size_target, f"Feature/vertex mismatch for {target_pocket}: {len(feats_target)} vs {size_target}"
+
     ### --- running the registration ---
 
     result_ransac, result_icp = best_registration(source_pcd=source_corr,
@@ -296,11 +298,11 @@ def registrate_all_pockets(n_regs:int, path_dic:dict, df_pockets:pd.DataFrame, o
     vessel = []
 
     # loop over every pocket in the training set (about 8min)
-    for n in tqdm(range(len(path_dic.keys())), desc="aligning fibril sites"):
-        for m in range(n+1, len(list(path_dic.keys()))):
-
-            source = list(path_dic.keys())[n]
-            target = list(path_dic.keys())[m]
+    pocket_names = sorted(path_dic.keys())
+    for n in tqdm(range(len(pocket_names)), desc="aligning fibril sites"):
+        for m in range(n + 1, len(pocket_names)):
+            source = pocket_names[n]
+            target = pocket_names[m]
            
             result = global_reg_pipeline(source_pocket=source, target_pocket=target, path_dic=path_dic, df_pockets=df_pockets, n_regs = n_regs, output=output)
             vessel.append(result)
