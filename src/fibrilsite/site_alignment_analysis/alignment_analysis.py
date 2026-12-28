@@ -25,7 +25,9 @@ def get_input_desc_diff(df_all_info:pd.DataFrame, df:pd.DataFrame, idx:int, inpu
     # load the results file
     reg_results = np.load(path_, allow_pickle=True).item()['icp_test']
     corres_set = reg_results['corres_set'][0]
-    assert corres_set.size > 0, f"No correspondences found for {src} vs {tgt}"
+    if corres_set.size == 0:
+        print(f"Warning: No correspondences found for {src} vs {tgt}; setting Fdiff to NaN")
+        return np.nan
     
     # get the correspondences indicies
     source_corres_set = corres_set[:,0]
